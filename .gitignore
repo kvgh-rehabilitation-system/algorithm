@@ -1,4 +1,7 @@
-2D_and_3D_project/
+# AlphaPose / MotionBERT model folders
+2D_and_3D_project/AlphaPose-master/detector/yolo/data/
+2D_and_3D_project/AlphaPose-master/detector/yolox/data/
+2D_and_3D_project/MotionBERT-main/model/
 
 # models / binaries
 *.pth

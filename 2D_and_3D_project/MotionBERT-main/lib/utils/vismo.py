@@ -217,19 +217,19 @@ from tqdm import tqdm
 import io
 import cv2
 
+"""
+Converts a Matplotlib figure to a NumPy array.
+
+Args:
+    fig (matplotlib.figure.Figure): The figure to convert.
+    dpi (int): The resolution in dots per inch.
+
+Returns:
+    np.array: The image of the figure as a NumPy array.
+"""
 # You need a helper function to convert a Matplotlib figure to an image array.
 # Make sure you have this function defined in your project.
 def get_img_from_fig(fig, dpi=120):
-    """
-    Converts a Matplotlib figure to a NumPy array.
-
-    Args:
-        fig (matplotlib.figure.Figure): The figure to convert.
-        dpi (int): The resolution in dots per inch.
-
-    Returns:
-        np.array: The image of the figure as a NumPy array.
-    """
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi)
     buf.seek(0)

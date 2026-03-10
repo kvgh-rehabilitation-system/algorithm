@@ -34,11 +34,11 @@ def get_npy(alphapose_script_path, motionbert_script_path,video_path):
     now_path = os.getcwd()
 
     if not os.path.exists(os.path.join(now_path, "alphapose_output")):
-        os.makedirs(os.path.join(now_path, "alphapose_output"))
+        os.makedirs(os.path.join(now_path, "alphapose_output"), exist_ok=True)
     alphapose_output_path = os.path.join(now_path, "alphapose_output")
 
     if not os.path.exists(os.path.join(now_path, "motionbert_output")):
-        os.makedirs(os.path.join(now_path, "motionbert_output"))
+        os.makedirs(os.path.join(now_path, "motionbert_output"), exist_ok=True)
     motionbert_output_path = os.path.join(now_path, "motionbert_output")
 
     subprocess.run(

@@ -2672,6 +2672,103 @@ def add_line_to_outside(img, color,text_to_write,move_offset=0):
     new_img = cv2.resize(new_img, (500, 930))
     return new_img
 
+def resize_with_padding(img, target_size, pad_color=(255, 255, 255)):
+    """等比例縮放並補齊邊框，避免畫面被拉伸。"""
+    target_w, target_h = target_size
+    h, w = img.shape[:2]
+    scale = min(target_w / w, target_h / h)
+    new_w, new_h = int(w * scale), int(h * scale)
+    resized = cv2.resize(img, (new_w, new_h))
+
+    canvas = np.full((target_h, target_w, 3), pad_color, dtype=np.uint8)
+    x_off = (target_w - new_w) // 2
+    y_off = (target_h - new_h) // 2
+    canvas[y_off:y_off + new_h, x_off:x_off + new_w] = resized
+    return canvas
+
+def crop_to_content(img, white_threshold: int = 245, margin: int = 5):
+    """裁掉 3D 畫面四周白邊，保留一點緣邊用於 plain 四宮格。"""
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    mask = gray < white_threshold
+    coords = cv2.findNonZero(mask.astype(np.uint8))
+    if coords is None:
+        return img
+    x, y, w, h = cv2.boundingRect(coords)
+    x0 = max(x - margin, 0)
+    y0 = max(y - margin, 0)
+    x1 = min(x + w + margin, img.shape[1])
+    y1 = min(y + h + margin, img.shape[0])
+    return img[y0:y1, x0:x1]
+
+def compose_plain_quad(img3, img4, img5, img6, portrait_layout=True):
+    """依影片方向排版 2D/3D 導師+病患，保持比例不裁切。"""
+    if portrait_layout:
+        size_2d = (640, 1080)
+        size_3d = (640, 540)
+        c1 = resize_with_padding(img3, size_2d)
+        c2 = resize_with_padding(img4, size_2d)
+        c3 = resize_with_padding(img5, size_3d)
+        c4 = resize_with_padding(img6, size_3d)
+        right_col = np.vstack((c3, c4))
+        canvas = np.hstack((c1, c2, right_col))
+    else:
+        size_2d = (1280, 540)
+        size_3d = (640, 540)
+        c1 = resize_with_padding(img3, size_2d)
+        c2 = resize_with_padding(img4, size_2d)
+        c3 = resize_with_padding(img5, size_3d)
+        c4 = resize_with_padding(img6, size_3d)
+        right_col = np.vstack((c3, c4))
+        left_col = np.vstack((c1, c2))
+        canvas = np.hstack((left_col, right_col))
+    return canvas
+
+def compose_square_quad(img3, img4, img5, img6, cell_size=960):
+    """四宮格正方形排版，維持影格比例以 padding 填補。"""
+    c1 = resize_with_padding(img3, (cell_size, cell_size))
+    c2 = resize_with_padding(img4, (cell_size, cell_size))
+    c3 = resize_with_padding(img5, (cell_size, cell_size))
+    c4 = resize_with_padding(img6, (cell_size, cell_size))
+    top = np.hstack((c1, c3))
+    bottom = np.hstack((c2, c4))
+    return np.vstack((top, bottom))
+
+
+def draw_plain_overlay(img, frame_id, label, highlight, cell_size=960):
+    """先填充到單格尺寸，再以格子邊界定座標與比例繪製文字。"""
+    cell = resize_with_padding(img, (cell_size, cell_size))
+    h, w = cell.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+
+    # 以裁切版參考座標 (1120x1080) 映射到 960x960 單格，確保四格一致
+    ref_w, ref_h = 1120.0, 1080.0
+    scale = w / ref_w
+
+    scale_main = 2.0 * scale   # 對應裁切版字級 2
+    scale_sub = 1.5 * scale    # 對應裁切版字級 1.5
+
+    x_frame = int(10 / ref_w * w)   # 原始 (10, 50)
+    y_frame = int(50 / ref_h * h)
+    x_frozen = int(5 / ref_w * w)   # 原始 (5, 100)
+    y_frozen = int(100 / ref_h * h)
+
+    cv2.putText(cell, f'Frame: {frame_id}', (x_frame, y_frame), font, scale_main, (0, 0, 0), 2)
+    cv2.putText(cell, 'Video Frozen', (x_frozen, y_frozen), font, scale_sub, (0, 0, 255), 2)
+
+    base_label_x = 900 if label.lower().startswith('mentor') else 700
+    label_x = int(base_label_x / ref_w * w)
+    cv2.putText(cell, label, (label_x, y_frame), font, scale_main, (0, 0, 0), 2)
+
+    circle_center = (int(350 / ref_w * w), int(90 / ref_h * h))
+    circle_radius = max(6, int(15 * scale))
+    if highlight:
+        cv2.circle(cell, circle_center, circle_radius, (0, 255, 0), -1)
+    else:
+        cv2.circle(cell, circle_center, circle_radius, (255, 255, 255), 2)
+
+    return cell
+
+
 import sys
 
 
@@ -2690,7 +2787,14 @@ fourcc = cv2.VideoWriter_fourcc(*'mp4v')  # 編碼方式
 # video_writer = cv2.VideoWriter(r"E:\college_recommand\DTW4\vid\test15.mp4", fourcc, 30, (2500, 1395))#930
 video_writer = cv2.VideoWriter(f"output_video/{charactor[0]}.mp4", fourcc, 30, (2500, 1395))#930
 os.makedirs("output_4_video", exist_ok=True)
-video_writer_plain = cv2.VideoWriter(f"output_4_video/{charactor[0]}_plain.mp4", fourcc, 30, (1920, 1080))
+PLAIN_CELL_SIZE = 960
+video_writer_plain = cv2.VideoWriter(f"output_4_video/{charactor[0]}_plain.mp4", fourcc, 30, (PLAIN_CELL_SIZE*2, PLAIN_CELL_SIZE*2))
+# 判斷 2D 影片方向（以導師 2D 影片第一幀為準），決定排版形狀
+try:
+    probe_frame = getframe(f"alphapose_output/{charactor1}.mp4", 0)
+    portrait_layout = probe_frame.shape[0] >= probe_frame.shape[1]
+except Exception:
+    portrait_layout = True
 #video_writer2 = cv2.VideoWriter(r"vid/demo_version.mp4", fourcc, 30, (2500, 1395))#930
 # ppt_slide = cv2.imread(f"ppt/3.PNG")
 # ppt_slide = cv2.resize(ppt_slide, (2500, 1395))
@@ -2780,7 +2884,18 @@ for vid_num in range(1):
             # print(combined_img.shape)
             img_to_draw = 0
             ##########################################################################
-            img3 = getframe(f"alphapose_output/{charactor1}.mp4", start[0])
+            # 讀取原始影格（plain 版使用，不裁切，保留文字）
+            raw_img3 = getframe(f"alphapose_output/{charactor1}.mp4", start[0])
+            raw_img4 = getframe(f"alphapose_output/{charactor2}.mp4", start[1])
+            raw_img5 = getframe(f"motionbert_output/{charactor1}.mp4", start[0])
+            raw_img6 = getframe(f"motionbert_output/{charactor2}.mp4", start[1])
+
+            # 在原始 2D 影格上補文字，並縮放到單格尺寸，供 plain 四宮格使用
+            plain_img3 = draw_plain_overlay(raw_img3, start[0], 'Mentor', draw_tag[0] or frames == frames_show_count[1]-1, cell_size=PLAIN_CELL_SIZE)
+
+            plain_img4 = draw_plain_overlay(raw_img4, start[1], 'convalescent', draw_tag[1] or frames == frames_show_count[1]-1, cell_size=PLAIN_CELL_SIZE)
+
+            img3 = raw_img3.copy()
             x1, y1, x2, y2 = 0, 650, img3.shape[1], img3.shape[0]-150  # 替換為你的範圍
             img3 = img3[y1-120:y2, x1:x2]
             img3 = cv2.resize(img3, (1120, 1080))
@@ -2797,7 +2912,7 @@ for vid_num in range(1):
                 #if_alldrawtag_img.append(cv2.circle(img3.copy(), (350, 90), 15, (0, 255, 0), -1))
                 cv2.circle(img3, (350, 90), 15, (255, 255, 255), 2)
             ##########################################################################
-            img4 = getframe(f"alphapose_output/{charactor2}.mp4", start[1])
+            img4 = raw_img4.copy()
             img4 = img4[150:y2-200, 0:img4.shape[1]-100]
             img4 = cv2.resize(img4, (1120, 1080))
             img_to_draw = np.vstack((img_to_draw, img4))
@@ -2817,21 +2932,17 @@ for vid_num in range(1):
 
             #extended_img = np.ones((1080, 1080, 3), dtype=np.uint8) * 255
             combined_img2 = np.vstack((img3, img4))#,np.ones((1080,1120,  3), dtype=np.uint8) * 255
-            img5 = getframe(f"motionbert_output/{charactor1}.mp4", start[0])
-            img6 = getframe(f"motionbert_output/{charactor2}.mp4", start[1])
+            img5 = raw_img5.copy()
+            img6 = raw_img6.copy()
             x1, y1, x2, y2 = 170, 150, img5.shape[1]-100, img5.shape[0]-100  # 替換為你的範圍
             img5 = img5[y1:y2, x1:x2] ; img6 = img6[y1:y2, x1:x2]
 
             combined_img3 = np.vstack((img5, img6))#,np.ones((img5.shape[0],img5.shape[1],  3), dtype=np.uint8) * 255
 
-            # 輸出僅含 4 個影片的版本 (2D/3D 導師+病患)
-            top_left = cv2.resize(img3, (960, 540))
-            bottom_left = cv2.resize(img4, (960, 540))
-            top_right = cv2.resize(img5, (960, 540))
-            bottom_right = cv2.resize(img6, (960, 540))
-            plain_top = np.hstack((top_left, top_right))
-            plain_bottom = np.hstack((bottom_left, bottom_right))
-            plain_frame = np.vstack((plain_top, plain_bottom))
+            # 輸出僅含 4 個影片的版本 (2D/3D 導師+病患) 正方形四宮格，僅在此裁除 3D 白邊
+            plain_3d_mentor = crop_to_content(raw_img5, white_threshold=247, margin=5)
+            plain_3d_patient = crop_to_content(raw_img6, white_threshold=247, margin=5)
+            plain_frame = compose_square_quad(plain_img3, plain_img4, plain_3d_mentor, plain_3d_patient, cell_size=PLAIN_CELL_SIZE)
             video_writer_plain.write(plain_frame)
 
             # cv2.imshow('img3', combined_img3)

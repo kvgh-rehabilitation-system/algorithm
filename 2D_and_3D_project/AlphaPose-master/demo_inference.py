@@ -163,7 +163,7 @@ if __name__ == "__main__":
     mode, input_source = check_input()
 
     if not os.path.exists(args.outputpath):
-        os.makedirs(args.outputpath)
+        os.makedirs(args.outputpath, exist_ok=True)
 
     # Load detection loader
     if mode == 'webcam':

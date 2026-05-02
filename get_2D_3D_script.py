@@ -4,6 +4,7 @@ import json
 import numpy as np
 import math
 import argparse
+import sys
 def modify_alphapose_json(json_data_path):
     data = json.load(open(json_data_path, 'r', encoding='utf-8'))
     blank_frame = np.zeros((1920, 1080, 3), dtype=np.uint8)
@@ -41,24 +42,40 @@ def get_npy(alphapose_script_path, motionbert_script_path,video_path):
         os.makedirs(os.path.join(now_path, "motionbert_output"), exist_ok=True)
     motionbert_output_path = os.path.join(now_path, "motionbert_output")
 
+    print(f"[2D3D] AlphaPose start: {video_path}", flush=True)
     subprocess.run(
-        ["python", "demo_inference.py", 
-        "--outdir", alphapose_output_path,
-        "--video", video_path],
+        [
+            sys.executable,
+            "demo_inference.py",
+            "--outdir",
+            alphapose_output_path,
+            "--video",
+            video_path,
+            "--sp",
+            "--detbatch",
+            "1",
+            "--posebatch",
+            "16",
+            "--qsize",
+            "64",
+        ],
         cwd=script_dir,  
         check=True
     )
+    print(f"[2D3D] AlphaPose done: {video_path}", flush=True)
     modify_alphapose_json(os.path.join(alphapose_output_path, os.path.basename(video_path).replace('.mp4','.json')))
     script_dir = os.path.dirname(motionbert_script_path)
     
+    print(f"[2D3D] MotionBERT start: {video_path}", flush=True)
     subprocess.run(
-        ["python", "infer_wild.py", 
+        [sys.executable, "infer_wild.py", 
         "-o", motionbert_output_path,
         "-j", os.path.join(alphapose_output_path, os.path.basename(video_path).replace('.mp4','.json')),
         "-v", video_path],
         cwd=script_dir,
         check=True
     )
+    print(f"[2D3D] MotionBERT done: {video_path}", flush=True)
 
 if __name__ == "__main__":
     #######################請填寫絕對路徑，不然會報錯########################

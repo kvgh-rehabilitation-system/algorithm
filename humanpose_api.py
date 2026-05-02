@@ -1129,13 +1129,15 @@ def main_fun(charactor1, charactor2):
     plt.plot(path[0], x_values_length, 'bo-', label=f'Patient ({video_title})', alpha=0.4, markersize=4)
     plt.plot(indices_y_mapped, y_values_length, 'ro-', label='Mentor (Front)')
     # 繪製配對關係
+    drawn_one_to_one = set()
     for (i, j, z) in zip(indices_x, indices_y_mapped, indices_y):
         # 判断是否是 filter_one_to_one 结果中的點
-        if i in indices_x_one_to_one:
+        if i in indices_x_one_to_one and i not in drawn_one_to_one and unique_index < len(unique_y_pairs_length):
             # 使用 unique_y_pairs_length 的值來繪製 Mentor 的 x, y 座標，避免當 filter_one_to_one 觸發跨區間配對方法時，patient frame 會配對到舊的 mentor 配對點，而不會成功跨區間配對
             unique_mentor_x, unique_mentor_y = unique_y_pairs_length[unique_index]
             plt.plot([i, unique_mentor_x], [x_values_length[indices_x.index(i)], unique_mentor_y],
                     color='green', alpha=1, linewidth=2) # [i,j] 是起點及終點的x座標, 第二項則是y座標
+            drawn_one_to_one.add(i)
             unique_index += 1
         else:
             # 否則線條為淺灰色
@@ -1362,13 +1364,15 @@ def main_fun(charactor1, charactor2):
     plt.plot(indices_x_left, x_values_left_length, 'bo-', label=f'Patient ({video_title})', alpha=0.4, markersize=4)
     plt.plot(indices_y_mapped_left, y_values_left_length, 'ro-', label='Mentor (Front)')
     # 繪製配對關係
+    drawn_one_to_one_left = set()
     for (i, j, z) in zip(indices_x_left, indices_y_mapped_left, indices_y_left):
         # 判断是否是 filter_one_to_one 结果中的點
-        if i in indices_x_left_one_to_one:
+        if i in indices_x_left_one_to_one and i not in drawn_one_to_one_left and unique_index < len(unique_y_pairs_left_length):
             # 使用 unique_y_pairs_left_length 的值來繪製 Mentor 的 x, y 座標，避免當 filter_one_to_one 觸發跨區間配對方法時，patient frame 會配對到舊的 mentor 配對點，而不會成功跨區間配對
             unique_mentor_x, unique_mentor_y = unique_y_pairs_left_length[unique_index]
             plt.plot([i, unique_mentor_x], [x_values_left_length[indices_x_left.index(i)], unique_mentor_y],
                     color='green', alpha=1, linewidth=2)
+            drawn_one_to_one_left.add(i)
             unique_index += 1
         else:
             # 否則線條為淺灰色
@@ -1598,13 +1602,15 @@ def main_fun(charactor1, charactor2):
     plt.plot(indices_x_right, x_values_right_length, 'bo-', label=f'Patient ({video_title})', alpha=0.4, markersize=4)
     plt.plot(indices_y_mapped_right, y_values_right_length, 'ro-', label='Mentor (Front)')
     # 繪製配對關係
+    drawn_one_to_one_right = set()
     for (i, j, z) in zip(indices_x_right, indices_y_mapped_right, indices_y_right):
         # 判断是否是 filter_one_to_one 结果中的點
-        if i in indices_x_right_one_to_one:
+        if i in indices_x_right_one_to_one and i not in drawn_one_to_one_right and unique_index < len(unique_y_pairs_right_length):
             # 使用 unique_y_pairs_right 的值來繪製 Mentor 的 x, y 座標，避免當 filter_one_to_one 觸發跨區間配對方法時，patient frame 會配對到舊的 mentor 配對點，而不會成功跨區間配對
             unique_mentor_x, unique_mentor_y = unique_y_pairs_right_length[unique_index]
             plt.plot([i, unique_mentor_x], [x_values_right_length[indices_x_right.index(i)], unique_mentor_y],
                     color='green', alpha=1, linewidth=2)
+            drawn_one_to_one_right.add(i)
             unique_index += 1
         else:
             # 否則線條為淺灰色
@@ -1998,23 +2004,26 @@ def main_fun(charactor1, charactor2):
             # 全身提供
             i = frame
             unique_index_all = list1.index(i)
-            unique_mentor_x, unique_mentor_y = unique_y_pairs_length[unique_index_all] 
-            plt.plot([i, unique_mentor_x], [x_values_length[indices_x.index(i)], unique_mentor_y],
-                    color='green', alpha=1, linewidth=6)
+            if unique_index_all < len(unique_y_pairs_length):
+                unique_mentor_x, unique_mentor_y = unique_y_pairs_length[unique_index_all]
+                plt.plot([i, unique_mentor_x], [x_values_length[indices_x.index(i)], unique_mentor_y],
+                        color='green', alpha=1, linewidth=6)
         if frame in list2:
             # 左邊提供
             i = frame
             unique_index_left = list2.index(i)
-            unique_mentor_x, unique_mentor_y = unique_y_pairs_left_length[unique_index_left]
-            plt.plot([i, unique_mentor_x], [x_values_left_length[indices_x_left.index(i)], unique_mentor_y],
-                    color='green', alpha=1, linewidth=6)
+            if unique_index_left < len(unique_y_pairs_left_length):
+                unique_mentor_x, unique_mentor_y = unique_y_pairs_left_length[unique_index_left]
+                plt.plot([i, unique_mentor_x], [x_values_left_length[indices_x_left.index(i)], unique_mentor_y],
+                        color='green', alpha=1, linewidth=6)
         if frame in list3:
             # 右邊提供
             i = frame
             unique_index_right = list3.index(i)
-            unique_mentor_x, unique_mentor_y = unique_y_pairs_right_length[unique_index_right]
-            plt.plot([i, unique_mentor_x], [x_values_right_length[indices_x_right.index(i)], unique_mentor_y],
-                    color='green', alpha=1, linewidth=6)
+            if unique_index_right < len(unique_y_pairs_right_length):
+                unique_mentor_x, unique_mentor_y = unique_y_pairs_right_length[unique_index_right]
+                plt.plot([i, unique_mentor_x], [x_values_right_length[indices_x_right.index(i)], unique_mentor_y],
+                        color='green', alpha=1, linewidth=6)
 
     # 繪製 legend，分為兩行，第一行 Mentor，第二行 Convalescent
     # 獲取目前的圖例 handles 和 labels
@@ -2058,7 +2067,7 @@ def main_fun(charactor1, charactor2):
     ax.spines['left'].set_linewidth(3)  # 左方外框
     ax.spines['bottom'].set_linewidth(3)  # 下方外框
     plt.savefig(f'fig/TALMA P3Matching(Front-{video_title}).png')
-    plt.show()
+    plt.close()
 
 
     # 跟以前第一個版本（沒有用 DTW）的方法進行結合，所以結果有可能是以前的方法，也有可能是 DTW 的方法
@@ -2092,13 +2101,12 @@ def main_fun(charactor1, charactor2):
     ax.set_ylabel('Action', fontsize=14)  # 水平顯示 Y 軸標籤
     ax.yaxis.set_label_coords(-0.1, 1.02)  # -0.1 左右位置，1.02 超出軸頂部顯示
     ax.yaxis.label.set_rotation(0)  # 將 Y 軸標籤設為水平
-    # 顯示圖片
-    plt.show()
     # 將 plt 圖片轉換為 numpy 陣列
     fig.canvas.draw()
     img_plot = np.array(fig.canvas.renderer.buffer_rgba())
     # 將 RGB 轉換為 OpenCV 的 BGR 格式
     dtw_img_bgr = cv2.cvtColor(img_plot, cv2.COLOR_RGB2BGR)
+    plt.close(fig)
 
     # return dtw_img_bgr, result, mentorVideo_vectors_AngleMatrix, patientVideo_vectors_AngleMatrix,\
     #        map(int, mentor_HightlightFrame), patient_HLTposition, collect_similarity

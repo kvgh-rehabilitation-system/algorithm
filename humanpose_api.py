@@ -2133,6 +2133,80 @@ def getframe(vidname, frame_index):
 
     return frame
 
+
+class _SeqFrameReader:
+    """順序讀取器：持久持有一個 VideoCapture，往前循序讀到目標幀並快取當前幀。
+
+    渲染主迴圈的幀索引（DTW 對齊後）大多單調非遞減且常有重複（Video Frozen），
+    故：索引==上次→直接回快取；索引>上次→循序讀進；索引<上次（罕見回退）→重新 seek。
+    取代每幀 open/seek/decode/close 的隨機存取，將解碼降為每支影片一次循序掃描。
+    回傳 copy 以完全比照舊 getframe 語義（呼叫端可自由就地改圖）。
+    """
+
+    def __init__(self, vidname):
+        self.vidname = vidname
+        self.cap = cv2.VideoCapture(vidname)
+        if not self.cap.isOpened():
+            raise ValueError("Cannot open video file.")
+        self.idx = -1          # 已讀到的 0-based 幀索引
+        self.frame = None
+
+    def get(self, frame_index):
+        if frame_index != self.idx or self.frame is None:
+            if frame_index < self.idx:
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
+                ret, frame = self.cap.read()
+                if not ret:
+                    raise ValueError(f"Cannot read frame {frame_index}.")
+                self.idx, self.frame = frame_index, frame
+            else:
+                while self.idx < frame_index:
+                    ret, frame = self.cap.read()
+                    if not ret:
+                        raise ValueError(f"Cannot read frame {frame_index}.")
+                    self.idx += 1
+                    self.frame = frame
+        return self.frame.copy()
+
+    def release(self):
+        if self.cap is not None:
+            self.cap.release()
+            self.cap = None
+
+
+_frame_reader_cache = {}
+
+
+def getframe_cached(vidname, frame_index):
+    """getframe 的高速替代：以檔名為鍵共用持久順序讀取器（語義與 getframe 相同）。"""
+    reader = _frame_reader_cache.get(vidname)
+    if reader is None:
+        reader = _SeqFrameReader(vidname)
+        _frame_reader_cache[vidname] = reader
+    return reader.get(frame_index)
+
+
+def _release_frame_readers():
+    for reader in _frame_reader_cache.values():
+        try:
+            reader.release()
+        except Exception:
+            pass
+    _frame_reader_cache.clear()
+
+
+_imread_cache = {}
+
+
+def imread_cached(path):
+    """快取靜態圖，避免在每幀重複解碼同一張 JPG；回傳 copy 比照 cv2.imread 語義。"""
+    img = _imread_cache.get(path)
+    if img is None:
+        img = cv2.imread(path)
+        _imread_cache[path] = img
+    return img.copy() if img is not None else None
+
+
 def getframe2(vidname, framecount_input):
     """逐幀迴圈讀取並在達到目標幀數時回傳；用於需順序掃描的情境。"""
     framecount_input += 1
@@ -2420,9 +2494,10 @@ def make_dtw_result_img(result, draw_index,draw_bool,mentor_HightlightFrame):
     ax.xaxis.set_label_coords(0.5, -0.08)  # -0.1 左右位置，1.02 超出軸頂部顯示
      # 設置 Y 軸標籤
     #yticks = range(0, max(yyyy) + 1, 1)  # 獲取 Y 軸刻度位置
-    yticks = range(0, max(yyyy), 1)  # 獲取 Y 軸刻度位置
+    tick_count = min(len(yyyy) - 1, len(mentor_HightlightFrame))
+    yticks = range(0, tick_count, 1)  # 獲取 Y 軸刻度位置
     #ylabels = [f'α{str(i+1)}' for i in yticks]  # 創建對應的標籤
-    ylabels = [i for i in mentor_HightlightFrame]  # 創建對應的標籤
+    ylabels = [i for i in mentor_HightlightFrame[:tick_count]]  # 創建對應的標籤
     ax.set_yticks(yticks)
     ax.set_yticklabels(ylabels, fontsize=16)
     
@@ -2836,9 +2911,8 @@ for vid_num in range(1):
     similarity_history = []
     hlt_pic_history = np.ones((465, 2500, 3), dtype=np.uint8) * 255
     x_offset = 0
-    for index in range(len(patient1_result)):
-        if index > 11:
-            continue
+    step_count = min(len(patient1_result), len(mentor_HightlightFrame), len(vid1_collect_similarity), 12)
+    for index in range(step_count):
         vid1_dtw_img_bgr = make_dtw_result_img(patient1_result, index,False,mentor_HightlightFrame)
         similarity_history.append(vid1_collect_similarity[index])
         draw_tag = [False,False]
@@ -2856,7 +2930,7 @@ for vid_num in range(1):
             # cv2.waitKey(0)
             #img2 = make_hit_frame(index,mentor_HightlightFrame,patient1_result)
             temp_move = 50
-            temp = cv2.imread(f"ppt/AoL-based.jpg")
+            temp = imread_cached(f"ppt/AoL-based.jpg")
             temp = cv2.resize(temp,(int(temp.shape[1]*465/temp.shape[0]),int(temp.shape[0]*465/temp.shape[0])))
             temp_empty_img = np.ones((465, 500, 3), dtype=np.uint8)*255
             temp_empty_img[0:temp.shape[0],temp_move:temp.shape[1]+temp_move] = temp
@@ -2893,10 +2967,10 @@ for vid_num in range(1):
             img_to_draw = 0
             ##########################################################################
             # 讀取原始影格（plain 版使用，不裁切，保留文字）
-            raw_img3 = getframe(f"alphapose_output/{charactor1}.mp4", start[0])
-            raw_img4 = getframe(f"alphapose_output/{charactor2}.mp4", start[1])
-            raw_img5 = getframe(f"motionbert_output/{charactor1}.mp4", start[0])
-            raw_img6 = getframe(f"motionbert_output/{charactor2}.mp4", start[1])
+            raw_img3 = getframe_cached(f"alphapose_output/{charactor1}.mp4", start[0])
+            raw_img4 = getframe_cached(f"alphapose_output/{charactor2}.mp4", start[1])
+            raw_img5 = getframe_cached(f"motionbert_output/{charactor1}.mp4", start[0])
+            raw_img6 = getframe_cached(f"motionbert_output/{charactor2}.mp4", start[1])
 
             # 在原始 2D 影格上補文字，並縮放到單格尺寸，供 plain 四宮格使用
             plain_img3 = draw_plain_overlay(raw_img3, start[0], 'Mentor', draw_tag[0] or frames == frames_show_count[1]-1, cell_size=PLAIN_CELL_SIZE)
@@ -3034,6 +3108,7 @@ for vid_num in range(1):
 
 video_writer.release()
 video_writer_plain.release()
+_release_frame_readers()
 #video_writer2.release()
 
 # 將 mp4v 轉成 H.264 並覆蓋同檔名

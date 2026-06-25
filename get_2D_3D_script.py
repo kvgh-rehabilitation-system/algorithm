@@ -30,7 +30,7 @@ def modify_alphapose_json(json_data_path):
     print(len(new_data))
     with open(json_data_path, 'w', encoding='utf-8') as f:
         json.dump(new_data, f, ensure_ascii=False, indent=4)
-def get_npy(alphapose_script_path, motionbert_script_path,video_path):
+def get_npy(alphapose_script_path, motionbert_script_path, video_path, detbatch=1, posebatch=16, qsize=64):
     script_dir = os.path.dirname(alphapose_script_path)
     now_path = os.getcwd()
 
@@ -53,13 +53,13 @@ def get_npy(alphapose_script_path, motionbert_script_path,video_path):
             video_path,
             "--sp",
             "--detbatch",
-            "1",
+            str(detbatch),
             "--posebatch",
-            "16",
+            str(posebatch),
             "--qsize",
-            "64",
+            str(qsize),
         ],
-        cwd=script_dir,  
+        cwd=script_dir,
         check=True
     )
     print(f"[2D3D] AlphaPose done: {video_path}", flush=True)
@@ -92,11 +92,18 @@ if __name__ == "__main__":
     parser.add_argument('--alphapose_script_path', type=str, required=True, help='Absolute path to AlphaPose demo_inference.py')
     parser.add_argument('--motionbert_script_path', type=str, required=True, help='Absolute path to MotionBERT infer_wild.py')
     parser.add_argument('--video_path', type=str, required=True, help='Absolute path to the video file')
+    # AlphaPose 批次參數為 per-node 固定配置：與 GPU VRAM 預算一起校準，不可隨影片調整。
+    parser.add_argument('--detbatch', type=int, default=1, help='AlphaPose detection batch size')
+    parser.add_argument('--posebatch', type=int, default=16, help='AlphaPose pose estimation batch size')
+    parser.add_argument('--qsize', type=int, default=64, help='AlphaPose frame queue size')
     args = parser.parse_args()
     # print("AlphaPose script path:", args.alphapose_script_path)
     # print("MotionBERT script path:", args.motionbert_script_path)
     get_npy(
         alphapose_script_path=args.alphapose_script_path,
         motionbert_script_path=args.motionbert_script_path,
-        video_path=args.video_path
+        video_path=args.video_path,
+        detbatch=args.detbatch,
+        posebatch=args.posebatch,
+        qsize=args.qsize
     )

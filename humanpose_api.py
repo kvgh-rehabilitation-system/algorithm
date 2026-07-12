@@ -2373,6 +2373,152 @@ with open(f"stair_json/{charactor[0]}.json", "w", encoding="utf-8") as f:
 os.makedirs("angles_json", exist_ok=True)
 with open(f"angles_json/{charactor[0]}.json", "w", encoding="utf-8") as f:
     json.dump(angles_json, f, ensure_ascii=False, indent=2)
+
+# ---------------------------------------------------------------------------
+# KVGH 復健系統儀表板格式輸出（analysis_json/<病患>.json）
+#
+# a1~a16 是相鄰肢段向量的 cosine 值，deg = degrees(arccos(clip(v,-1,1))) 即關節夾角。
+# 其中 8 維對應儀表板的 8 個關節（AnalysisResult / MotionReplay 契約）：
+#   a3=左肩 a4=左肘 a6=右肩 a7=右肘 a12=左髖 a13=左膝 a15=右髖 a16=右膝
+# 其餘 8 維（頭頸/肩線/軀幹/骨盆）用於姿勢分數。
+# ---------------------------------------------------------------------------
+A_TO_JOINT = {
+    "a3": "left_shoulder", "a4": "left_elbow",
+    "a6": "right_shoulder", "a7": "right_elbow",
+    "a12": "left_hip", "a13": "left_knee",
+    "a15": "right_hip", "a16": "right_knee",
+}
+MOTION_JOINTS_ORDER = [
+    "left_shoulder", "right_shoulder",
+    "left_elbow", "right_elbow",
+    "left_hip", "right_hip",
+    "left_knee", "right_knee",
+]
+JOINT_TO_A = {joint: a_id for a_id, joint in A_TO_JOINT.items()}
+JOINT_LABELS_ZH = {
+    "left_shoulder": "左肩", "right_shoulder": "右肩",
+    "left_elbow": "左肘", "right_elbow": "右肘",
+    "left_hip": "左髖", "right_hip": "右髖",
+    "left_knee": "左膝", "right_knee": "右膝",
+}
+TRUNK_A_IDS = ("a1", "a2", "a5", "a8", "a9", "a10", "a11", "a14")
+HIGH_DEVIATION_DEG = 15.0  # 關節偏差超過此角度標記 HIGH
+
+
+def _cos_to_deg(value):
+    return float(np.degrees(np.arccos(np.clip(value, -1.0, 1.0))))
+
+
+def _clip100(value):
+    return float(max(0.0, min(100.0, value)))
+
+
+# 各關節偏差：重點動作幀上 |導師角度 - 病患角度| 的平均（度）
+_joint_dev_samples = {a_id: [] for a_id in A_TO_JOINT}
+for _entry in angles_entries:
+    for _a in _entry["angles"]:
+        if _a["id"] in _joint_dev_samples:
+            _joint_dev_samples[_a["id"]].append(
+                abs(_cos_to_deg(_a["mentor"]) - _cos_to_deg(_a["patient"]))
+            )
+
+joint_deviations = []
+_dev_values = []
+for _joint in MOTION_JOINTS_ORDER:
+    _samples = _joint_dev_samples[JOINT_TO_A[_joint]]
+    _dev = float(np.mean(_samples)) if _samples else 0.0
+    _dev_values.append(_dev)
+    joint_deviations.append({
+        "joint": _joint,
+        "label": JOINT_LABELS_ZH[_joint],
+        "deviation_deg": round(_dev, 1),
+        "status": "HIGH" if _dev > HIGH_DEVIATION_DEG else "OK",
+    })
+
+# 總分：各重點動作相似度（cosine 0~1）平均 → 0-100
+overall_score = _clip100(float(np.mean(action_similarity)) * 100) if action_similarity else 0.0
+
+# 關節分數：平均偏差每 1 度扣 2 分（25 度 → 50 分）
+joint_angle_score = _clip100(100.0 - 2.0 * float(np.mean(_dev_values))) if _dev_values else overall_score
+
+# 穩定度：逐幀相似度的波動（std）越小越穩（std 0.20 → 0 分）
+_valid_sim = [s for s in similarity_seq if s is not None]
+stability_score = (
+    _clip100(100.0 * (1.0 - float(np.std(_valid_sim)) / 0.20))
+    if len(_valid_sim) > 1
+    else overall_score
+)
+
+# 姿勢分數：軀幹相關 8 維在全程逐幀的平均角度偏差
+_trunk_samples = []
+for _frame in all_frames_angles:
+    for _a in _frame["angles"]:
+        if _a["id"] in TRUNK_A_IDS and "mentor" in _a and "patient" in _a:
+            _trunk_samples.append(abs(_cos_to_deg(_a["mentor"]) - _cos_to_deg(_a["patient"])))
+posture_score = (
+    _clip100(100.0 - 2.0 * float(np.mean(_trunk_samples))) if _trunk_samples else overall_score
+)
+
+# motion_sequence：病患逐幀 8 關節角度（度），驅動前端 3D 人物重播
+_patient_video_path = f"alphapose_output/{charactor[0]}.mp4"
+_fps = 30.0
+_cap = cv2.VideoCapture(_patient_video_path)
+if _cap.isOpened():
+    _fps = _cap.get(cv2.CAP_PROP_FPS) or 30.0
+_cap.release()
+
+_motion_frames = []
+for _frame in all_frames_angles:
+    _by_id = {_a["id"]: _a for _a in _frame["angles"]}
+    _row = []
+    for _joint in MOTION_JOINTS_ORDER:
+        _a = _by_id.get(JOINT_TO_A[_joint])
+        if _a is None or "patient" not in _a:
+            _row = None
+            break
+        _row.append(round(_cos_to_deg(_a["patient"]), 1))
+    if _row is not None:
+        _motion_frames.append(_row)
+
+motion_sequence = {
+    "fps": round(float(_fps), 2),
+    "joints": MOTION_JOINTS_ORDER,
+    "frames": _motion_frames,
+}
+
+# 中文摘要
+_high_joints = [d["label"] for d in joint_deviations if d["status"] == "HIGH"]
+if overall_score >= 85:
+    summary_text = "動作標準度高，關節軌跡與範例影片高度一致，請保持目前品質。"
+elif overall_score >= 72:
+    summary_text = "整體完成度良好，少數關節角度略有偏差，建議放慢動作節奏。"
+elif overall_score >= 60:
+    summary_text = "動作穩定度不足，部分關節角度與範例落差明顯，建議對照範例影片修正姿勢。"
+else:
+    summary_text = "動作偏差較大且不穩定，建議護理師確認影片並指導修正，必要時回報醫生。"
+if _high_joints:
+    summary_text += f"（偏差較大的關節：{'、'.join(_high_joints)}）"
+
+analysis_payload = {
+    "mentor": charactor1,
+    "patient": charactor[0],
+    "overall_score": round(overall_score, 1),
+    "joint_angle_score": round(joint_angle_score, 1),
+    "stability_score": round(stability_score, 1),
+    "posture_score": round(posture_score, 1),
+    "action_similarity": action_similarity,
+    "summary_text": summary_text,
+    "metrics": {
+        "joint_deviations": joint_deviations,
+        "motion_sequence": motion_sequence,
+    },
+}
+os.makedirs("analysis_json", exist_ok=True)
+with open(f"analysis_json/{charactor[0]}.json", "w", encoding="utf-8") as f:
+    json.dump(analysis_payload, f, ensure_ascii=False, indent=2)
+print(f"analysis_json/{charactor[0]}.json written "
+      f"(overall={overall_score:.1f}, joint={joint_angle_score:.1f}, "
+      f"stability={stability_score:.1f}, posture={posture_score:.1f})")
 # Mentor(Front) - Client(Right)
 # vid_dtw_img_bgr[1], ptre[1], FullLimbResult[1], ResultDTW[1], FullLimbResultDTW[1], underqualified_full[1], underqualified[1],mentorVideo_vectors_AngleMatrix, patientVideo_vectors_AngleMatrix[1], \
 # mentor_HightlightFrame, vid_collect_similarity[1] = main_fun(f"{charactor1}", f"{charactor[1]}")
@@ -3121,6 +3267,7 @@ if src.exists():
         "-c:v", "libx264",
         "-crf", "23",
         "-preset", "medium",
+        "-movflags", "+faststart",  # moov 前置：瀏覽器可邊播邊緩衝
         str(tmp),
     ]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -3141,6 +3288,7 @@ if src_plain.exists():
         "-c:v", "libx264",
         "-crf", "23",
         "-preset", "medium",
+        "-movflags", "+faststart",  # moov 前置：瀏覽器可邊播邊緩衝
         str(tmp_plain),
     ]
     proc_plain = subprocess.run(cmd_plain, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

@@ -138,3 +138,8 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# KVGH：params 小檔白名單進 git（synthetic_noise.pth 4K、d2c_params.pkl 4K，
+# infer_wild 推論必需；大權重 model/ 仍由 GitHub Release 自動下載）
+!params/*.pth
+!params/*.pkl

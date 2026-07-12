@@ -118,3 +118,11 @@ examples/res*/
 data/
 exp/
 data
+
+# KVGH：以下小檔白名單進 git ——
+# 已編譯的 CUDA/Cython 擴充 .so（於 worker 容器同款環境編譯，跨機器 clone 後直接載入）
+# 與 SMPL/H36M 模型小檔（<1MB），否則新機器 clone 後演算法跑不起來。
+!alphapose/models/layers/dcn/*.so
+!alphapose/utils/roi_align/*.so
+!detector/nms/*.so
+!model_files/*.npy
